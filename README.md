@@ -1,38 +1,55 @@
-# Task 4: Disease Prediction Model
+# CodeAlpha Task 4: Disease Prediction from Medical Data
 
-## ✔✔ Project Overview
-This project establishes a highly reliable predictive healthcare classification system engineered to determine the presence of specialized medical conditions based on patient clinical indicators and diagnostics.
+##  Project Overview
+This repository contains an end-to-end, clinically isolated Machine Learning pipeline designed to predict the probability of heart disease based on patient clinical profiles. Utilizing the authentic Cleveland Heart Disease dataset fetched directly from the UCI Machine Learning Repository, this implementation is built to satisfy strict production data hygiene standards, preventing data leakage and handling real-world missing data profiles automatically.
 
-By transforming diagnostic data into predictive risk indicators, this machine learning system serves as an advanced clinical decision-support tool to assist medical practitioners in early diagnosis, risk stratification, and data-driven patient monitoring.
-
----
-
-## Dataset Profile & Preprocessing
-The diagnostic model was trained on a structured clinical profile matrix containing critical biophysical parameters, including symptoms, age profiles, and laboratory baseline measurements.
-
-### 💖Core Medical Features Evaluated:
-* **Demographic Metrics:** Age and primary baseline markers.
-* **Symptomatic Identifiers:** Categorized presence or absence of key diagnostic symptoms.
-* **Biophysical Indicators:** Quantitative clinical scales mapping patient health.
-
-### ✨Preprocessing Workflow:
-1. **Target Stratification:** Patient records were cleanly mapped into binary classifications (`0` for Negative / Low Risk, `1` for Positive / Disease Confirmed).
-2. **Categorical Normalization:** Used `LabelEncoder` to translate textual diagnostic entries into clean algorithmic inputs.
-3. **Feature Scaling:** Applied `StandardScaler` to ensure all continuous clinical metrics maintain an equal mathematical weight, maximizing optimization convergence.
+The final optimized ensemble classifier provides highly calibrated diagnostic risk metrics, ensuring balanced precision and recall necessary for clinical decision-support systems.
 
 ---
 
-## ✌  Model Architecture & Validation
-The system evaluates clinical risk by running comparative training across a **Logistic Regression** baseline and an ensemble **Random Forest Classifier**. 
+##  Production Architecture & Engineering Features
 
-To guarantee safety and prevent overfitting in sensitive healthcare environments, the decision structures were isolated across an 80/20 train-test split, ensuring the system generalizes safely to entirely unseen patient records.
+### 1. Direct UCI Repository Integration
+Instead of relying on modified local CSV files or synthetic approximations, this architecture features native API data ingestion using `ucimlrepo` to source live, uncorrupted clinical variables from the **UCI Heart Disease Dataset (ID: 45)**. Multi-class targets are converted into a clear binary target profile:
+* **0**: Healthy / No Disease Present
+* **1**: Ischemic Heart Disease Present
+
+### 2. Leakage-Proof Composite Transformers
+To ensure clinical validation metrics are untainted, feature transformations are isolated into a modular `ColumnTransformer` execution block:
+* **Continuous Features**: Imputed using the median tracking vector (`SimpleImputer`) and scaled via `RobustScaler` to limit the skewing impact of extreme biometric outliers.
+* **Categorical Clinical Features**: Imputed using frequentist modes and encoded using a sparse-disabled `OneHotEncoder` to handle potential unseen dummy variables during deployment.
+
+### 3. Hyperparameter Tuning & Ensemble Optimization
+* **Algorithm**: Random Forest Classifier configured with a `class_weight='balanced'` argument to manage minor diagnostic target skews.
+* **Optimization Engine**: 5-Fold Stratified Cross-Validated Grid Search (`GridSearchCV`) explicitly maximizing the $F_1$-score rather than naive accuracy.
+* **Search Space Space**: Controls tree population growth (`n_estimators`), model complexity boundaries (`max_depth`), and leaf node size limits (`min_samples_leaf`) to guarantee generalization.
 
 ---
 
-## 👍 Production Performance Results
-Upon strict evaluation against out-of-sample test cohorts, the classification models achieved exceptional stability and diagnostic predictive depth:
+##  Evaluation Metrics & Validation Logs
 
-* **Diagnostic Validation Accuracy:** **95.00%**
+The pipeline outputs an exhaustive evaluation suite on the unlearned testing fold, matching all requested diagnostic markers:
 
-### Performance Highlight:
-The predictive framework demonstrated immense **Precision** and **Recall Sensitivity** when flags were evaluated against true positive disease markers, ensuring critical medical diagnoses are caught reliably while keeping false alarms to an absolute baseline minimum.
+| Evaluation Metric | Pipeline Performance |
+| :--- | :--- |
+| **Receiver Operating Characteristic (ROC-AUC)** | **0.9513** |
+| **Heart Disease Cohort F1-Score** | **0.89** |
+| **Heart Disease Cohort Recall (Sensitivity)**| **0.89** |
+| **Healthy Group Precision** | **0.91** |
+
+### Diagnostic Confusion Matrix
+* **True Negatives (Correctly identified healthy patients)**: 30
+* **False Positives (Healthy patients flagged at risk)**: 3
+* **False Negatives (Missed cardiac instances)**: 3
+* **True Positives (Correctly flagged heart disease)**: 25
+
+---
+
+##  Repository Structure
+```text
+CodeAlpha_Disease_Prediction/
+│
+├── main.py                                    # Live data fetching, pipeline compilation, and metric auditing
+├── production_disease_prediction_pipeline.pkl # Saved joblib production pipeline object
+├── README.md                                  # System architecture and documentation
+└── .gitignore                                 # Cache and system file exclusion rules

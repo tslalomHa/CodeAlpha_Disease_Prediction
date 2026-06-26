@@ -1,1 +1,20 @@
+# Virtual Environments (Crucial to block local library copies)
+.venv/
+venv/
+env/
+
+# Serialized Machine Learning Deployment Artifacts
+*.pkl
+*.joblib
+
+# Python Bytecode and Runtime Caches
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE Configuration Settings (PyCharm)
 .idea/
+
+# Operating System Noise
+.DS_Store
+Thumbs.db

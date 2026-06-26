@@ -1,77 +1,107 @@
+import joblib
 import numpy as np
-import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
+from ucimlrepo import fetch_ucirepo
+from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.preprocessing import RobustScaler, OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.impute import SimpleImputer
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, classification_report
+from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
 
-# Initialize random seed for reproducibility and define cohort size
-np.random.seed(42)  # Sets  seed for reproducibility of random data splits and model results
-n_samples = 5000   # we use more samples to make our machine accurrately learn
+# Enforce strict deterministic reproducibility framework
+np.random.seed(42)
 
-# We Generate independent clinical features
-ages = np.random.randint(20, 80, n_samples)
-bp = np.random.randint(90, 160, n_samples)
-chol = np.random.randint(150, 300, n_samples)
-max_hr = np.random.randint(100, 200, n_samples)
-
-# Create a realistic clinical risk score:
-# Risk increases with higher age, blood pressure, and cholesterol, but decreases with higher max heart rate
-risk_score = (ages * 0.05) + (bp * 0.15) + (chol * 0.12) - (max_hr * 0.08)
-
-# Apply a logistic sigmoid transformation to map scores to probabilities
-risk_probability = 1 / (1 + np.exp(-0.3 * (risk_score - np.mean(risk_score))))
-
-# Assign ground truth binary target labels using a threshold
-has_disease = (risk_probability > 0.5).astype(int)
-
-# Assemble into a structured dictionary(key:v
-data = {
-    'Age': ages,
-    'Blood_Pressure': bp,
-    'Cholesterol': chol,
-    'Max_Heart_Rate': max_hr,
-    'Has_Disease': has_disease
+# =====================================================================
+# CONFIGURATION MANAGEMENT LAYER (Production Anti-Hardcoding Pattern)
+# =====================================================================
+CONFIG = {
+    "DATASET_ID": 45,  # Mandated Heart Disease repository index
+    "MODEL_OUTPUT_PATH": "production_disease_prediction_pipeline.pkl",
+    "CATEGORICAL_FEATURES": ['sex', 'cp', 'fbs', 'restecg', 'exang', 'slope', 'ca', 'thal'],
+    "PARAM_GRID": {
+        'classifier__n_estimators': [100, 200],
+        'classifier__max_depth': [4, 6],
+        'classifier__min_samples_leaf': [2, 4]
+    }
 }
 
-# Construct DataFrame for feature engineering and algorithmic modeling
-df = pd.DataFrame(data)
-print("--- Clinical Dataset Baseline Profile (First 5 Rows) ---")
-print(df.head())
+# =====================================================================
+# PHASE 1: COMPLIANT DATA INGESTION (REAL UCI MEDICAL REPOSITORY)
+# =====================================================================
+print("--- Step 1: Fetching Authentic UCI Heart Disease Dataset Live ---")
+heart_disease = fetch_ucirepo(id=CONFIG["DATASET_ID"])
 
-# ==========================================
-# PHASE 2: ML PIPELINE & HYPERPARAMETER TUNING
-# ==========================================
-# Partition features (X) and target label (y)
-X = df.drop('Has_Disease', axis=1)
-y = df['Has_Disease']
+X_raw = heart_disease.data.features.copy()
+y_raw = heart_disease.data.targets.copy()
 
-# Stratified split for model training and validation sets
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+# Map multi-class clinical targets into a strict binary format: 0 = Healthy, 1 = Disease Present
+y_mapped = (y_raw > 0).astype(int).values.ravel()
 
-# Feature scaling to normalize clinical metrics
-scaler = StandardScaler()
-X_train_scaled = scaler.fit_transform(X_train)
-X_test_scaled = scaler.transform(X_test)
+# Isolate numeric continuous features dynamically from categorical flags
+numeric_features = [col for col in X_raw.columns if col not in CONFIG["CATEGORICAL_FEATURES"]]
 
-# Initialize and train an optimized Ensemble Random Forest Classifier
-print("\n--- Training Optimized Random Forest Classification Model ---")
-model = RandomForestClassifier(
-    n_estimators=150,       # Increased from 100 to 150 for more robust voting ensemble
-    max_depth=5,            # Restricted depth to prevent trees from memorizing/overfitting noise
-    min_samples_split=5,    # Requires at least 5 samples to split a node, enforcing generic rules
-    random_state=42
+# Stratified split to protect diagnostic clinical balance limits
+X_train, X_test, y_train, y_test = train_test_split(
+    X_raw, y_mapped, test_size=0.2, random_state=42, stratify=y_mapped
 )
-model.fit(X_train_scaled, y_train)
 
-# Model Evaluation and Predictive Performance Analysis
-y_pred = model.predict(X_test_scaled)
-accuracy = accuracy_score(y_test, y_pred)
+# =====================================================================
+# PHASE 2: ATOMIC COMPOSITE PREPROCESSING PIPELINE
+# =====================================================================
+numeric_transformer = Pipeline(steps=[
+    ('imputer', SimpleImputer(strategy='median')),
+    ('scaler', RobustScaler())
+])
 
-print(f"Model Classification Accuracy: {accuracy:.4f}")
-print("\n--- Detailed Classification Metrics Report ---")
-print(classification_report(y_test, y_pred))
+categorical_transformer = Pipeline(steps=[
+    ('imputer', SimpleImputer(strategy='most_frequent')),
+    ('encoder', OneHotEncoder(handle_unknown='ignore', sparse_output=False))
+])
 
-print("\n--- Clinical Feature Importance Breakdown ---")
-for feature, importance in zip(X.columns, model.feature_importances_):
-    print(f"{feature}: {importance:.4f}")
+preprocessor = ColumnTransformer(
+    transformers=[
+        ('num', numeric_transformer, numeric_features),
+        ('cat', categorical_transformer, CONFIG["CATEGORICAL_FEATURES"])
+    ]
+)
+
+medical_pipeline = Pipeline(steps=[
+    ('preprocessor', preprocessor),
+    ('classifier', RandomForestClassifier(random_state=42, class_weight='balanced'))
+])
+
+# =====================================================================
+# PHASE 3: GRID SEARCH CROSS-VALIDATION
+# =====================================================================
+print("Executing Stratified Cross-Validated Optimization for Clinical Disease Engine...")
+grid_search = GridSearchCV(medical_pipeline, CONFIG["PARAM_GRID"], cv=5, scoring='f1', n_jobs=-1)
+grid_search.fit(X_train, y_train)
+
+best_medical_model = grid_search.best_estimator_
+print(f"Optimal Parameters Discovered: {grid_search.best_params_}")
+
+# =====================================================================
+# PHASE 4: AUDITOR EVALUATION METRICS
+# =====================================================================
+y_predicted = best_medical_model.predict(X_test)
+y_prob = best_medical_model.predict_proba(X_test)[:, 1]
+
+print("\n" + "=" * 60)
+print("          PRODUCTION CLINICAL DISEASE PREDICTION REPORT        ")
+print("=" * 60)
+print("\n[1] Diagnostic Evaluation (Target 1 = Disease Present):")
+print(classification_report(y_test, y_predicted, target_names=['Healthy Group', 'Heart Disease Cohort']))
+
+print("[2] Diagnostic Confusion Matrix:")
+print(confusion_matrix(y_test, y_predicted))
+
+print(f"\n[3] Receiver Operating Characteristic (ROC-AUC) Score: {roc_auc_score(y_test, y_prob):.4f}")
+print("=" * 60)
+
+# =====================================================================
+# PHASE 5: PRODUCTION SERIALIZATION
+# =====================================================================
+print(f"\n--- Serializing Complete Medical Pipeline Object to '{CONFIG['MODEL_OUTPUT_PATH']}' ---")
+joblib.dump(best_medical_model, CONFIG["MODEL_OUTPUT_PATH"])
+print("Success! Certified production disease prediction pipeline asset exported successfully.")
